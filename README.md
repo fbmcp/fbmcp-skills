@@ -5,9 +5,11 @@ Skills for working on the fbmcp repositories with Claude Code. Each folder holds
 | Skill | Use it for |
 |---|---|
 | [fbmcp-release](fbmcp-release/SKILL.md) | Releasing any fbmcp repository or the whole solution, retrying a failed release, and the release conventions. |
+| [fbmcp-deploy](fbmcp-deploy/SKILL.md) | Installing, running and upgrading a released fbmcp solution from the fbmcp-docker bundle. |
 
-To use them, link a skill into a skills folder Claude Code reads, for example:
+To use them, link each skill into a skills folder Claude Code reads, for example:
 
 ```bash
-ln -s ~/Documents/GitHub/fbmcp-skills/fbmcp-release ~/.claude/skills/fbmcp-release
+ln -s ~/Documents/GitHub/fbmcp-skills/fbmcp-skills/fbmcp-release ~/.claude/skills/fbmcp-release
+ln -s ~/Documents/GitHub/fbmcp-skills/fbmcp-skills/fbmcp-deploy ~/.claude/skills/fbmcp-deploy
 ```

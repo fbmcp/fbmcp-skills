@@ -7,7 +7,7 @@ description: Release fbmcp (fbme, fbmp, fbmdr, fbmcp-w, fbmcp-ai, fbmcp-c, daph,
 
 Every fbmcp repository releases the same way. This skill describes that convention, how
 fbmcp-docker turns the component releases into one release of the whole solution, how to run a
-release, and the problems earlier releases hit.
+release, and the known pitfalls.
 
 The repositories live in the GitHub organization `fbmcp` (`fbmcp/<repo>`), checked out side by side
 under `~/Documents/GitHub/`. fbmcp-docker's files are in `fbmcp-docker/fbmcp-docker/`.
@@ -64,7 +64,7 @@ Every file in a release follows one pattern. `X.Y.Z` is the version without the 
 | `macos-arm64` | macOS, Apple Silicon | `osx-arm64` |
 | `windows-x64` | Windows, x86-64 | `win-x64` |
 
-`macos-x64` (`osx-x64`) is a reserved name. No repository ships it: Intel macOS runners were too slow.
+`macos-x64` (`osx-x64`) is a reserved name. No repository ships it: Intel macOS runners are too slow.
 
 Each archive holds one folder with the same name as the archive, for example
 `fbme-2.0.0-linux-arm64/`. The `publish` job refuses any file whose name does not contain `-X.Y.Z-`.
@@ -131,7 +131,7 @@ version is enough) before they run out.
 Before tagging, check what CI checks, so a release does not fail on it:
 
 - Style: `cmake --build --preset release --target format-check` (fbme, fbmp, fbmdr). CI installs
-  Homebrew `llvm`, which can be a newer clang-format than the local one. Both flagged the same files so far.
+  Homebrew `llvm`, which can be a newer clang-format than the local one.
 - .NET builds treat analyzer warnings as errors. Build in Release before tagging.
 - A dependent repository's CI checks out its siblings at the tags in `.github/dependencies.env`. To
   reproduce that locally, clone the siblings at those tags into a scratch folder, not over the working copies.
@@ -149,17 +149,16 @@ Before tagging, check what CI checks, so a release does not fail on it:
 - A failed release leaves no release behind. Fix the cause, commit, then move the tag to the fixed
   commit: `git tag -f vX.Y.Z && git push -f origin vX.Y.Z`. The user approves each tag move.
 - A release that already published cannot be redone that way (`gh release create` fails because
-  the release exists). Release the next patch version instead (fbmcp-ai 2.0.1 was released like this),
-  and point `components.json` and the dependants' `.github/dependencies.env` at it.
+  the release exists). Release the next patch version instead, and point `components.json` and the dependants' `.github/dependencies.env` at it.
 - GitHub often cancels macOS arm64 jobs with "The job was not acquired by Runner of type hosted even
   after multiple attempts". That is runner capacity, not the code. Re-run only the failed jobs:
   `gh run rerun <id> --repo fbmcp/<repo> --failed`. No tag move is needed.
 - fbmcp-docker failing to read fbmcp-l (403 "Write access to repository not granted", or "not found")
   means `FBMCP_REPOS_TOKEN` is wrong: see section 8. After the user fixes the secret, re-run the failed jobs.
 
-## 7. Pitfalls found in earlier releases
+## 7. Known pitfalls
 
-Each of these broke a release once and is fixed. Keep the fixes when changing the affected files.
+Each of these breaks a release. The fixes are in place: keep them when changing the affected files.
 
 ### Windows
 
@@ -195,7 +194,7 @@ Each of these broke a release once and is fixed. Keep the fixes when changing th
 ### macOS
 
 - Floating-point `std::to_chars` needs macOS 13.3 or newer. fbmdr targets macOS 14.0.
-- Intel macOS runners were too slow, so `macos-x64` was dropped.
+- `macos-x64` is not built: Intel macOS runners are too slow.
 - macOS arm64 runners are short of capacity (see "Retrying a failed release"). Jobs that do not need
   macOS run on Linux: the fbme and fbmp fuzz jobs run on `ubuntu-24.04` with `clang-18` and
   `libclang-rt-18-dev`.
@@ -225,7 +224,7 @@ Each of these broke a release once and is fixed. Keep the fixes when changing th
 ## 8. Repository settings
 
 - `FBMCP_REPOS_TOKEN` (secret, in fbmcp-w, fbmcp-ai and fbmcp-docker): a token that can read the other
-  fbmcp repositories and their releases. Only needed while those repositories are private. Make it a
+  fbmcp repositories and their releases, which the workflows' own `GITHUB_TOKEN` cannot read. Make it a
   fine-grained personal access token whose resource owner is the `fbmcp` organization (not a user),
   with Repository permissions > Contents: Read-only on the repositories it must read (fbmcp-l at least).
   Check the secret's name exactly (`gh secret list --repo fbmcp/<repo>`); a misspelled name silently
@@ -240,6 +239,6 @@ Each of these broke a release once and is fixed. Keep the fixes when changing th
   Anyone who can change fbmcp-docker's workflows and push a `v*` tag can read these keys, so give write
   access to fbmcp-docker only to people you would trust with them.
 - fbmcp-docker pushes to `ghcr.io/fbmcp` with its own `GITHUB_TOKEN`. The organization must allow it to
-  create packages, and the packages must be public (or the users signed in to `ghcr.io`) to be pulled.
+  create packages. How to pull them: the `fbmcp-deploy` skill.
 - Secrets are set by the user (`gh secret set <NAME> --repo fbmcp/<repo>`). Never ask for, read or
   print a secret's value.
