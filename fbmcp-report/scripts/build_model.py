@@ -18,7 +18,7 @@ import sys
 from datetime import date, timedelta
 
 from reportlib import (
-    num,
+    num, share,
     MAX_DAYS, auto_granularity, change_pct, days_between, each_day, grew, iso, mark_worst_and_best, parse_day,
     per_day, periods, rank_terminals, rate, ratio, round2, series, sort_issues, spans, thresholds,
 )
@@ -54,7 +54,7 @@ def rule_counts(outcome_rows: list[dict], plain: dict | None = None) -> dict:
     if instances == 0 and plain is None:
         return {"instances": 0, "failures": 0, "failureShare": None, "timed": 0, "p95Ms": None}
     d = (plain or {}).get("durations") or {}
-    return {"instances": instances, "failures": failures, "failureShare": round2(failures / instances) if instances else None,
+    return {"instances": instances, "failures": failures, "failureShare": share(failures, instances) if instances else None,
             "timed": d.get("timed", 0), "p95Ms": d.get("p95Ms")}
 
 
@@ -64,7 +64,7 @@ def add_rules(items: list[dict]) -> dict:
     timed = sum(c["timed"] for c in items)
     if instances == 0:
         return {"instances": 0, "failures": 0, "failureShare": None, "timed": 0, "p95Ms": None}
-    return {"instances": instances, "failures": failures, "failureShare": round2(failures / instances), "timed": timed, "p95Ms": None}
+    return {"instances": instances, "failures": failures, "failureShare": share(failures, instances), "timed": timed, "p95Ms": None}
 
 
 def build(a: argparse.Namespace) -> dict:
@@ -172,7 +172,7 @@ def build(a: argparse.Namespace) -> dict:
         return {"terminal": r["terminal"], "matched": r["matched"], "perDay": round2(rt), "activeDays": None,
                 "runs": r.get("runs", 0), "previousPerDay": round2(prev_rate) if prev_rate is not None else None,
                 "changePct": change_pct(rt, prev_rate), "ruleInstances": ri, "ruleFailures": rf,
-                "failureShare": round2(rf / ri) if ri else None}
+                "failureShare": share(rf, ri) if ri else None}
 
     term_rows = [terminal_row(r, data_days) for r in rows(term_answer) if r.get("terminal")]
     terminals = rank_terminals(term_rows, top)
@@ -191,7 +191,7 @@ def build(a: argparse.Namespace) -> dict:
     def ranked_categories(cur: list[dict], days: int) -> list[dict]:
         prev = {(c["name"], c["value"]): c["matched"] for c in categories_of("prev-categories.*.json")}
         result = []
-        for c in sorted(cur, key=lambda c: (-c["matched"], c["value"]))[:top]:
+        for c in sorted(cur, key=lambda c: (-c["matched"], c["name"], c["value"]))[:top]:
             before = prev.get((c["name"], c["value"]), 0)
             result.append({"name": c["name"], "value": c["value"], "matched": c["matched"], "previousMatched": before,
                            "changePct": change_pct(rate(c["matched"], days), rate(before, prev_data_days))})
@@ -234,12 +234,12 @@ def build(a: argparse.Namespace) -> dict:
         for s in (s for s in rule_sets if s["workflow"] == w):
             for rule in s["rules"]:
                 now_c, prev_c = rule["current"], rule["previous"]
-                share, prev_share = now_c["failureShare"] or 0, prev_c["failureShare"] or 0
-                if now_c["failures"] >= th["failMin"] and now_c["failures"] > 0 and (prev_share <= 0 or share >= th["failRatio"] * prev_share):
-                    issues.append({"kind": "rule_failures", "workflow": w, "subject": rule["rule"], "current": share,
-                                   "previous": prev_share, "ratio": ratio(share, prev_share),
+                now_share, prev_share = now_c["failureShare"] or 0, prev_c["failureShare"] or 0
+                if now_c["failures"] >= th["failMin"] and now_c["failures"] > 0 and (prev_share <= 0 or now_share >= th["failRatio"] * prev_share):
+                    issues.append({"kind": "rule_failures", "workflow": w, "subject": rule["rule"], "current": now_share,
+                                   "previous": prev_share, "ratio": ratio(now_share, prev_share),
                                    "detail": f"Rule {rule['rule']} in {w}: {now_c['failures']} of {now_c['instances']} failed or timed out "
-                                             f"({num(round2(share * 100))}%), against {num(round2(prev_share * 100))}% in the comparison range."})
+                                             f"({num(round2(now_share * 100))}%), against {num(round2(prev_share * 100))}% in the comparison range."})
                 p95, prev_p95 = now_c["p95Ms"], prev_c["p95Ms"]
                 if now_c["timed"] >= th["slowMin"] and p95 is not None and prev_p95 and p95 >= th["slowRatio"] * prev_p95:
                     issues.append({"kind": "rule_slow", "workflow": w, "subject": rule["rule"], "current": p95,
@@ -299,11 +299,22 @@ def build(a: argparse.Namespace) -> dict:
                        series("matches per day with data", px, [p["counts"]["perDay"] for p in period_rows])]})
     trend = load(a.raw, "category-trend.json")
     if trend and trend.get("series"):
-        charts.append({"id": "categories-over-time", "kind": "stacked", "title": f"Top category values per {unit}",
+        # As fbmcp-c, the chart holds one category name: the one of the top value (category_trend category=<name>).
+        cat = trend.get("category")
+        if not cat:
+            notes.append("category-trend.json was saved without category=<name>, so its chart stacks several "
+                         "category names and counts a match once per name.")
+
+        def key(s: dict) -> str:
+            v = s.get("value")
+            return "other" if v in (None, "other") else f"{cat}: {v}" if cat else v
+
+        # As fbmcp-c: "other" last, then the biggest first, then by name.
+        ordered = sorted(trend["series"], key=lambda s: (key(s) == "other", -(s.get("total") or 0), key(s)))
+        charts.append({"id": "categories-over-time", "kind": "stacked", "title": f"Top {cat or 'category'} values per {unit}",
                        "unit": "matches", "workflow": None, "x": x, "series": [
-                           series(s.get("value") or "other", x, over_time(
-                               lambda d, s=s: s["perDay"].get(iso(d), 0 if d in set_days else None)))
-                           for s in trend["series"]]})
+                           series(key(s), x, over_time(lambda d, s=s: s["perDay"].get(iso(d), 0 if d in set_days else None)))
+                           for s in ordered]})
     if terminals["worst"]:
         tx = [t["terminal"] for t in terminals["worst"]]
         charts.append({"id": "terminals-worst", "kind": "ranking", "title": "Worst terminals, matches per day with data",

@@ -135,6 +135,8 @@ def draw(chart: dict, path: str) -> bool:
     except ImportError:
         return False
     x, series, kind = chart["x"], chart["series"], chart["kind"]
+    # A series without a single point (a comparison range with no data) would only add an empty legend entry.
+    series = [s for s in series if any(v is not None for v in s["values"])] if len(series) > 1 else series
     if not x or not series:
         return False
     plt.rcParams.update({"font.size": 9, "axes.edgecolor": GRID, "axes.labelcolor": TEXT_2, "xtick.color": TEXT_2,
@@ -183,13 +185,18 @@ def draw(chart: dict, path: str) -> bool:
         ax.set_yticks([j + h * (len(series) - 1) / 2 for j in idx], x)
         ax.invert_yaxis()
     if kind != "ranking":
-        step = max(1, len(x) // 12)
+        step = max(1, math.ceil(len(x) / 10))
         ax.set_xticks(list(idx)[::step], [lab.split(" to ")[0] for lab in x][::step], rotation=30, ha="right")
     ax.set_ylabel("" if kind == "ranking" else chart.get("unit", ""))
     if kind == "ranking":
         ax.set_xlabel(chart.get("unit", ""))
+    from matplotlib.ticker import FuncFormatter
+    (ax.xaxis if kind == "ranking" else ax.yaxis).set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}"))
     if len(series) >= 2 and kind != "bar":
-        ax.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1, 1))
+        # Long category values would squeeze the plot: the legend shows at most 40 characters.
+        handles, labels = ax.get_legend_handles_labels()
+        ax.legend(handles, [lab if len(lab) <= 40 else lab[:39] + "…" for lab in labels],
+                  frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1, 1))
     ax.set_title(chart["title"], loc="left", fontsize=10, color=TEXT)
     fig.tight_layout()
     fig.savefig(path)

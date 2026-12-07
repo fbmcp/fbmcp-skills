@@ -72,12 +72,7 @@ class Parity(unittest.TestCase):
         self.same(lambda r: [(c["value"], c["matched"]) for c in r["drillDown"]["topCategories"]])
 
     def test_charts(self):
-        def charts(r):
-            return {c["id"]: [(s["name"], s["values"], s["facts"]) for s in c["series"]]
-                    for c in r["charts"] if c["id"] != "categories-over-time"}
-        self.same(charts)
-        # The plain category_trend answer has no category names, so only the values are compared.
-        self.same(lambda r: [s["values"] for c in r["charts"] if c["id"] == "categories-over-time" for s in c["series"]])
+        self.same(lambda r: {c["id"]: [(s["name"], s["values"], s["facts"]) for s in c["series"]] for c in r["charts"]})
 
 
 class Render(unittest.TestCase):

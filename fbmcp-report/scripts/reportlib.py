@@ -15,6 +15,11 @@ def round2(v: float) -> float:
     return float(Decimal(repr(v)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
+def share(failures: int, instances: int) -> float:
+    """A failure share, 0-1, to 4 decimals (fbmcp-c's ReportMath.Share)."""
+    return float(Decimal(repr(failures / instances)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP))
+
+
 def num(v) -> str:
     """A number as C# writes it in fbmcp-c's texts: 905 rather than 905.0."""
     if isinstance(v, float) and v.is_integer():
@@ -152,14 +157,15 @@ def mark_worst_and_best(rows: list[dict]) -> list[dict]:
 
 
 def rank_terminals(rows: list[dict], top: int) -> dict:
-    """Worst: highest perDay with matches. Best: lowest perDay among terminals reported by at least half the median runs."""
+    """Worst: highest perDay with matches, at most half the terminals. Best: lowest perDay among terminals reported by
+    at least half the median runs."""
     if not rows:
         return {"ranked": 0, "minRunsForBest": 0, "worst": [], "best": []}
     runs = sorted(r["runs"] for r in rows)
     n = len(runs)
     median = runs[n // 2] if n % 2 else (runs[n // 2 - 1] + runs[n // 2]) / 2
     min_runs = max(1, math.ceil(median / 2))
-    worst = sorted((r for r in rows if r["matched"] > 0), key=lambda r: (-r["perDay"], -r["matched"], r["terminal"]))[:top]
+    worst = sorted((r for r in rows if r["matched"] > 0), key=lambda r: (-r["perDay"], -r["matched"], r["terminal"]))[:min(top, (len(rows) + 1) // 2)]
     in_worst = {r["terminal"] for r in worst}
     best = sorted((r for r in rows if r["runs"] >= min_runs and r["terminal"] not in in_worst),
                   key=lambda r: (r["perDay"], -r["runs"], r["terminal"]))[:top]

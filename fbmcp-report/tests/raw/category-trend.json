@@ -1,6 +1,6 @@
 {
  "workflow": "wf-rep",
- "category": null,
+ "category": "symptom",
  "days": [
   "2026-11-23",
   "2026-11-25"

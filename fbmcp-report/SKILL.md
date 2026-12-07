@@ -38,7 +38,7 @@ unchanged, in one folder `raw/` under the name given. `<wf>` is each workflow id
 | `days.<wf>.json`, `prev-days.<wf>.json` | `count_matches workflow=<wf> by=day limit=500` |
 | `terminals.json`, `prev-terminals.json` | `count_matches workflow=<set> by=terminal limit=500` |
 | `categories.<name>.json`, `prev-categories.<name>.json` | `top_categories workflow=<set> category=<name>`, one per category name from `list_workflows` |
-| `category-trend.json` | `category_trend workflow=<set>` |
+| `category-trend.json` | `category_trend workflow=<set> category=<name>`, where `<name>` is the category of the biggest value in the `categories.*.json` files |
 | `rules.<wf>.json`, `prev-rules.<wf>.json` | `rule_totals workflow=<wf> by=outcome limit=500` |
 | `rule-p95.<wf>.json`, `prev-rule-p95.<wf>.json` | `rule_totals workflow=<wf> by=total limit=500` |
 | `rule-days.<wf>.json` | `rule_totals workflow=<wf> by=day,outcome limit=500` |
