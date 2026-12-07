@@ -42,7 +42,7 @@ Where each repository keeps its version:
 | fbme, fbmp, fbmdr | `project(... VERSION X.Y.Z)` in `CMakeLists.txt` |
 | fbmcp-c, fbmcp-w, fbmcp-l | `<Version>` in `Directory.Build.props` |
 | fbmcp-ai | `<Version>` in every `mcp/*/Directory.Build.props` and `assist/*/Directory.Build.props` (all must be equal), plus the version fallbacks in code and the agent-install docs |
-| daph | `version` in `package.json` |
+| daph | `version` in `package.json` and `package-lock.json` |
 | fbmcp-docker | `version` in `components.json` |
 
 ## 3. Names
@@ -88,11 +88,35 @@ from GitHub secrets. fbmcp-l issues them (customer "fbmcp CI", `fbmcp-l/<product
 
 | Secret | Repositories |
 |---|---|
-| `FBME_LICENSE` | fbme, fbmcp-w, fbmcp-ai |
-| `FBMP_LICENSE` | fbmp, fbmcp-w, fbmcp-ai |
-| `FBMDR_LICENSE` | fbmdr, fbmcp-w, fbmcp-ai |
-| `FBMCP_W_LICENSE` | fbmcp-w, fbmcp-ai |
+| `FBME_LICENSE` | fbme, fbmcp-w, fbmcp-c, fbmcp-ai |
+| `FBMP_LICENSE` | fbmp, fbmcp-w, fbmcp-c, fbmcp-ai |
+| `FBMDR_LICENSE` | fbmdr, fbmcp-w, fbmcp-c, fbmcp-ai |
+| `FBMCP_W_LICENSE` | fbmcp-w, fbmcp-c, fbmcp-ai |
 | `FBMCP_C_LICENSE`, `DAPH_LICENSE` | fbmcp-c |
+
+The workflows are the source of truth. In each repository, `git grep -n "secrets\..*_LICENSE" -- .github`
+lists what it reads, and `gh secret list --repo fbmcp/<repo>` (names only) shows what is set.
+
+### A new major version
+
+Every license has `max_major`. A new major version (for example 2.x to 3.0.0) makes every existing
+license fail with UnsupportedVersion. Before such a release:
+
+1. Set `currentMajor` in every `fbmcp-l/<product>/module.json`. `issue` and `verify` use it as their
+   default, and so does the fbmcp-docker `bundle` job. Release fbmcp-l before fbmcp-docker.
+2. Back up `fbmcp-l/<product>/issued/`. Then reissue `fbmcp-ci.lic`, `demo.lic` and `expired.lic` with the
+   same kid, customer and dates and the new `--max-major`. For `expired.lic` use
+   `--nbf 2026-01-01 --expires 2026-01-31`. UnsupportedVersion is checked before Expired, so old expired
+   licenses break the tests.
+3. Copy the new `expired.lic` over the committed fixtures: fbme, fbmp and fbmdr `testdata/license/`,
+   fbmcp-w `tests/TestVectors/`, fbmcp-c `tests/TestData/licenses/`. Copy the demo licenses into
+   `fbmcp-docker/fbmcp-docker/licenses/`.
+4. Update every secret in the table above. A higher `max_major` still works on older builds, so this can
+   happen before the release.
+
+The major version is hard-coded in four places: `kVersionMajor` (fbme `include/fbme/fbme.h`, fbmp
+`include/fbmp/fbmp.h`), `FBMDR_VERSION_MAJOR` (fbmdr `include/fbmdr.h`) and `DAPH_MAJOR` (daph
+`src/app/license/license.service.ts`). The .NET products read it from `<Version>`.
 
 Private keys (`fbmcp-l/*/keys/private/`) and issued licenses (`fbmcp-l/*/issued/`) are gitignored.
 Never commit, print or bundle them. Pass a license to a local build through an environment variable
@@ -106,13 +130,13 @@ The fbmcp-docker release builds from exactly those tags and holds:
 | File | What it is |
 |---|---|
 | `fbmcp-docker-X.Y.Z-compose.tar.gz` | The bundle: `docker-compose.yml` that runs the release images, `.env.example`, `README.md` (install guide), `CONFIGURATION.md`, the Keycloak realm and sign-in theme, `licenses/` with demo licenses for all six products (customer "Demo", issued by the release, valid 90 days), and empty `brand/` and `input/` folders. |
-| `fbmcp-docker-images-X.Y.Z-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` | Every image of the stack (the five fbmcp images, PostgreSQL, Keycloak), for installs without registry access: `docker load -i <file>`. |
+| `fbmcp-docker-images-X.Y.Z-linux-x64.tar.gz`, `…-linux-arm64.tar.gz` | Every image of the stack (the six fbmcp images, PostgreSQL, Keycloak), for installs without registry access: `docker load -i <file>`. |
 | `fbmcp-docker-X.Y.Z-configuration.md` | Every setting of every component (`CONFIGURATION.md`). |
 | Every file of every component release | Copied from the releases named in `components.json`, so this one release is the full download. |
 | `fbmcp-docker-X.Y.Z-SHA256SUMS.txt` | The checksums of all of the above. |
 
 The images are also pushed to the registry in `components.json` (`ghcr.io/fbmcp`), one tag `X.Y.Z` per
-image for `linux/amd64` and `linux/arm64`: `fbmcp-c`, `daph`, `fbmcp-query`, `fbmcp-assist`, `fbmcp-w`.
+image for `linux/amd64` and `linux/arm64`: `fbmcp-c`, `daph`, `fbmcp-query`, `fbmcp-admin`, `fbmcp-assist`, `fbmcp-w`. fbmcp-c's image carries fbmcp-w for the workflow sandbox (build context `fbmcp_w` in `docker-compose.yml`).
 
 The bundle's demo licenses expire 90 days after the release. Release fbmcp-docker again (a patch
 version is enough) before they run out.
@@ -122,7 +146,8 @@ version is enough) before they run out.
 1. Release the libraries first, then what is built on them. Each step needs the tags of the step before:
    1. fbme, fbmp, fbmdr
    2. fbmcp-w (pins fbme, fbmp, fbmdr in `.github/dependencies.env`)
-   3. fbmcp-ai (pins fbme, fbmp, fbmdr, fbmcp-w in `.github/dependencies.env`), fbmcp-c, daph, fbmcp-l
+   3. fbmcp-ai (pins fbme, fbmp, fbmdr, fbmcp-w in `.github/dependencies.env`), fbmcp-c (pins fbmcp-w in
+      `.github/dependencies.env`: its sandbox tests and packages download that fbmcp-w release), daph, fbmcp-l
    4. fbmcp-docker
 2. In each repository: set the version (section 2), update `.github/dependencies.env` if it has one, commit, then
    `git tag vX.Y.Z && git push origin vX.Y.Z`.
@@ -131,7 +156,11 @@ version is enough) before they run out.
 Before tagging, check what CI checks, so a release does not fail on it:
 
 - Style: `cmake --build --preset release --target format-check` (fbme, fbmp, fbmdr). CI installs
-  Homebrew `llvm`, which can be a newer clang-format than the local one.
+  Homebrew `llvm`, which can be a newer clang-format than the local one. In fbmp, configure a separate build
+  folder with `-DFBMP_BUILD_FBME_BRIDGE=OFF`: with `../fbme` next to it, fbmp also runs fbme's checks, which CI
+  never does. Delete that folder afterwards so `git add -A` does not pick it up.
+- Windows is only tested in CI. Code that builds paths, reads file names or watches files growing needs a
+  Windows thought before tagging (see "Windows" in section 7).
 - .NET builds treat analyzer warnings as errors. Build in Release before tagging.
 - A dependent repository's CI checks out its siblings at the tags in `.github/dependencies.env`. To
   reproduce that locally, clone the siblings at those tags into a scratch folder, not over the working copies.
@@ -141,7 +170,13 @@ Before tagging, check what CI checks, so a release does not fail on it:
 - `gh run list --repo fbmcp/<repo> --workflow release.yml --limit 1` finds the run;
   `gh run view <id> --repo fbmcp/<repo>` shows its jobs.
 - `gh run view --log` works only after the whole run has finished. When one job has failed and the
-  run would otherwise keep going for a long time, `gh run cancel <id>` ends it so the logs can be read.
+  run would otherwise keep going for a long time, `gh run cancel <id>` ends it so the logs can be read
+  (ask the user first). Then save one job's log to a file: `gh run view --repo fbmcp/<repo> --job <job id>
+  --log > job.log`. Piping it straight into `grep` can cut the stream.
+- Each fix to a repository whose release failed means another tag move, and the Windows jobs only run on
+  a tag. Look for Windows-only code (section 7) before the first tag, so the number of tag moves stays small.
+- A test job that fails on every platform at once right after a license change usually means a secret
+  still holds the old license. `gh secret list --repo fbmcp/<repo>` shows when each was last set.
 - `gh release view vX.Y.Z --repo fbmcp/<repo>` confirms the release and its assets.
 
 ### Retrying a failed release
@@ -182,6 +217,16 @@ Each of these breaks a release. The fixes are in place: keep them when changing 
 - MSBuild's `%(RecursiveDir)` ends in `\` on Windows. Code that finds an embedded resource by name
   must accept either separator.
 - Reading a file that another writer holds open needs `FileShare.ReadWrite | FileShare.Delete`.
+- A folder listing's file size (`FileInfo` from `EnumerateFiles`) is the directory entry's, which NTFS
+  updates only when the writer closes the file. To watch a file grow, open it and use
+  `RandomAccess.GetLength` (fbmcp-c `SandboxService.OpenFileLength`).
+- `Path.GetFileName` reads `a:` as a drive on Windows and drops it. To take the name after the last
+  folder, split on `/` and `\` yourself.
+- `Path.Combine` joins with `\` on Windows. Tests must build expected paths with `Path.Combine` too, and
+  paths shown to users (fbmcp-w's sandbox result) are turned into `/` on purpose.
+- Every Windows job must pass. fbmcp-w's Windows job once had `continue-on-error`, so v3.0.0 shipped
+  without `fbmcp-w-3.0.0-windows-x64.zip` and fbmcp-c, which downloads it, could not release. Never add
+  `continue-on-error` to a job that produces a package.
 - git checks files out with CRLF line endings on Windows. Tests that compare text from files must
   normalize line endings (`ReplaceLineEndings("\n")`).
 - `windows.h` (pulled in by curl's headers, too) defines `min` and `max` macros. The C++ projects
@@ -215,7 +260,10 @@ Each of these breaks a release. The fixes are in place: keep them when changing 
 ### .NET and workflows
 
 - Analyzer CA2026 rejects `JsonDocument.Parse(...).RootElement` (the document is never disposed).
-  Use `JsonElement.Parse`.
+  Use `JsonElement.Parse`. CI's newer SDK can report it where a local Release build does not, so search
+  for the pattern (`git grep -n "JsonDocument.Parse(.*).RootElement"`) before tagging.
+- A published release with a missing package needs the next patch version, not a tag move. Check the
+  asset list after each release (`gh release view`): every platform in section 4 must be there.
 - A stray `\ ` at the end of a line in a workflow `run:` block breaks the command. Read the whole
   step after editing one.
 - A `.gitignore` with `bin/` does not match a folder literally named `bin\Debug` created by a Windows
