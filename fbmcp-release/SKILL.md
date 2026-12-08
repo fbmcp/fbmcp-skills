@@ -46,9 +46,9 @@ A new major version needs licenses with the new `max_major`:
 
 1. Set `currentMajor` in every `fbmcp-l/<product>/module.json`, and the hard-coded majors: `kVersionMajor`
    (fbme, fbmp), `FBMDR_VERSION_MAJOR` (fbmdr), `DAPH_MAJOR` (daph).
-2. Back up `fbmcp-l/<product>/issued/`, then reissue `fbmcp-ci.lic`, `demo.lic` and `expired.lic` with the same
-   kid, customer and dates (`expired.lic`: `--nbf 2026-01-01 --expires 2026-01-31`).
-3. Copy `expired.lic` over the committed test fixtures and `demo.lic` into fbmcp-docker's `licenses/`.
+2. Back up `fbmcp-l/<product>/issued/`, then reissue `fbmcp-ci.lic` and `expired.lic` with the same kid, customer
+   and dates (`expired.lic`: `--nbf 2026-01-01 --expires 2026-01-31`). There are no demo licenses.
+3. Copy `expired.lic` over the committed test fixtures.
 4. The user updates every secret in the table.
 
 ## How to release
@@ -63,7 +63,7 @@ A new major version needs licenses with the new `max_major`:
 3. In each repository: set the version, update `.github/dependencies.env`, commit, push, then
    `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. In fbmcp-docker: set `version` and the component tags in `components.json`, commit, push, tag. Its release
-   builds and pushes the images to `ghcr.io/fbmcp` and bundles demo licenses valid 90 days.
+   builds and pushes the images to `ghcr.io/fbmcp`. The bundle ships no licenses: customers add the ones they were issued.
 
 ## Watching a release
 
@@ -84,5 +84,9 @@ A new major version needs licenses with the new `max_major`:
 
 - `FBMCP_REPOS_TOKEN` (fbmcp-w, fbmcp-ai, fbmcp-docker): a fine-grained token owned by the `fbmcp` organization
   with Contents: Read-only on the repositories it reads (fbmcp-l at least).
-- The `release` environment in fbmcp-docker holds `<PRODUCT>_SIGNING_KEY` for the six products, limited to tags `v*`.
+- `INTEGRITY_SIGNING_KEY` and `INTEGRITY_KEY_ID` (daph, fbmcp-c, fbmcp-w, fbmcp-ai, fbmcp-docker): one Ed25519 key
+  that signs every build's integrity manifest, the same values in all five (fbmcp-docker passes it to the daph image
+  as a build secret). Key id `int-2026-01`; the private key (32-byte seed, hex) is
+  `fbmcp-l/integrity/keys/private/int-2026-01.key`, git-ignored; public key
+  `37b048bd374b49d79cd7a64f068ac2f1b5f9c6ffa8f9b2d9f0916664a6e32ffa`. A new key gets a new id and is set in all five.
 - Images in `ghcr.io/fbmcp` must be public: Packages > the package > Package settings > Change visibility.
